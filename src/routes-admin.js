@@ -67,6 +67,7 @@ r.get('/dashboard', h(req => {
     swap: get(`SELECT COUNT(*) AS n FROM swap_requests sw JOIN shifts s ON s.id = sw.requester_shift_id WHERE s.branch_id IN (${q}) AND sw.status = 'pending_manager' AND sw.requester_id != ? AND sw.target_user_id != ?`, ...ids, u.id, u.id).n,
     correction: get(`SELECT COUNT(*) AS n FROM time_corrections c JOIN users u ON u.id = c.user_id WHERE u.branch_id IN (${q}) AND c.user_id != ? AND c.status = 'pending'`, ...ids, u.id).n,
     review: get(`SELECT COUNT(*) AS n FROM time_entries te WHERE te.branch_id IN (${q}) AND te.user_id != ? AND te.review_status = 'pending'`, ...ids, u.id).n,
+    signup: get(`SELECT COUNT(*) AS n FROM users WHERE branch_id IN (${q}) AND signup_status = 'pending'`, ...ids).n,
   };
   return out;
 }));
@@ -213,7 +214,7 @@ r.get('/reports/:kind', async (req, res, next) => {
 
 /* ---------------- admin: users ---------------- */
 function userPayload(id) {
-  const x = get('SELECT id, name, email, phone, role, branch_id, position_id, employee_code, lang, active, created_at, updated_at FROM users WHERE id = ?', id);
+  const x = get('SELECT id, name, email, phone, role, branch_id, position_id, employee_code, lang, active, signup_status, created_at, updated_at FROM users WHERE id = ?', id);
   x.position_ids = all('SELECT position_id FROM user_positions WHERE user_id = ?', id).map(r2 => r2.position_id);
   x.managed_branch_ids = all('SELECT branch_id FROM manager_branches WHERE user_id = ?', id).map(r2 => r2.branch_id);
   return x;
@@ -242,6 +243,7 @@ function saveUser(req, existing) {
     id = existing.id;
     if (b.password) { if (String(b.password).length < 8) fail(400, 'PASSWORD_SHORT'); run('UPDATE users SET password_hash = ? WHERE id = ?', A.hashPassword(String(b.password)), id); run('DELETE FROM sessions WHERE user_id = ?', id); }
     if (!d.active) run('DELETE FROM sessions WHERE user_id = ?', id);
+    else if (existing.signup_status) run('UPDATE users SET signup_status = NULL WHERE id = ?', id); // activating a sign-up = approving it
   } else {
     if (!b.password || String(b.password).length < 8) fail(400, 'PASSWORD_SHORT');
     id = Number(run('INSERT INTO users (name, email, phone, password_hash, role, branch_id, position_id, employee_code, active, created_by, created_at, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',

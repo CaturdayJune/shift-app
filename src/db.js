@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY, actor_id INTEGER, 
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_log(entity, entity_id);
 `;
 db.exec(SCHEMA);
+// migrations for databases created by older versions
+if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'signup_status'").get()) {
+  db.exec("ALTER TABLE users ADD COLUMN signup_status TEXT"); // NULL = normal account, 'pending' / 'rejected' = self sign-up
+}
 
 const all = (sql, ...p) => db.prepare(sql).all(...p).map(r => ({ ...r }));
 const get = (sql, ...p) => { const r = db.prepare(sql).get(...p); return r ? { ...r } : null; };
@@ -118,6 +122,7 @@ const DEFAULT_SETTINGS = {
   default_break_minutes: 60,
   default_break_paid: false,
   allow_off_schedule_clock: true,
+  allow_signup: true,         // let people create an account themselves (needs approval)
 };
 function getSettings() {
   const r = get('SELECT data FROM settings WHERE id = 1');

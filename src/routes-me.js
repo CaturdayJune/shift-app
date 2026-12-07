@@ -17,10 +17,11 @@ r.post('/login', h((req, res) => {
   const a = loginAttempts.get(key) || { n: 0, t: Date.now() };
   if (Date.now() - a.t > 15 * 60000) { a.n = 0; a.t = Date.now(); }
   if (a.n >= 10) fail(429, 'TOO_MANY_ATTEMPTS');
-  const u = get('SELECT * FROM users WHERE email = ? AND active = 1', email);
+  const u = get('SELECT * FROM users WHERE email = ? AND (active = 1 OR signup_status IS NOT NULL)', email);
   if (!u || !A.verifyPassword(String(req.body.password || ''), u.password_hash)) {
     a.n++; loginAttempts.set(key, a); fail(401, 'BAD_LOGIN');
   }
+  if (!u.active) fail(403, u.signup_status === 'rejected' ? 'SIGNUP_REJECTED' : 'SIGNUP_PENDING');
   loginAttempts.delete(key);
   const token = A.createSession(u.id);
   A.setSessionCookie(res, token, req.secure);
@@ -60,7 +61,7 @@ r.get('/bootstrap', h(req => {
   let users;
   if (managed.length) {
     const q = managed.map(() => '?').join(',');
-    users = all(`SELECT id, name, email, phone, role, branch_id, position_id, employee_code, active FROM users WHERE branch_id IN (${q}) OR id = ? OR role = 'admin' ORDER BY name`, ...managed, u.id);
+    users = all(`SELECT id, name, email, phone, role, branch_id, position_id, employee_code, active FROM users WHERE (branch_id IN (${q}) OR id = ? OR role = 'admin') AND signup_status IS NULL ORDER BY name`, ...managed, u.id);
     const quals = all('SELECT * FROM user_positions');
     for (const x of users) x.position_ids = quals.filter(q2 => q2.user_id === x.id).map(q2 => q2.position_id);
   } else {
@@ -363,7 +364,8 @@ r.get('/badges', h(req => {
       get(`SELECT COUNT(*) AS n FROM leave_requests l JOIN users x ON x.id = l.user_id WHERE x.branch_id IN (${q}) AND l.user_id != ? AND l.status IN ('pending','cancel_requested')`, ...ids, u.id).n +
       get(`SELECT COUNT(*) AS n FROM swap_requests sw JOIN shifts s ON s.id = sw.requester_shift_id WHERE s.branch_id IN (${q}) AND sw.status = 'pending_manager' AND sw.requester_id != ? AND sw.target_user_id != ?`, ...ids, u.id, u.id).n +
       get(`SELECT COUNT(*) AS n FROM time_corrections c JOIN users x ON x.id = c.user_id WHERE x.branch_id IN (${q}) AND c.user_id != ? AND c.status = 'pending'`, ...ids, u.id).n +
-      get(`SELECT COUNT(*) AS n FROM time_entries te WHERE te.branch_id IN (${q}) AND te.user_id != ? AND te.review_status = 'pending' AND te.clock_out_utc IS NOT NULL`, ...ids, u.id).n;
+      get(`SELECT COUNT(*) AS n FROM time_entries te WHERE te.branch_id IN (${q}) AND te.user_id != ? AND te.review_status = 'pending' AND te.clock_out_utc IS NOT NULL`, ...ids, u.id).n +
+      get(`SELECT COUNT(*) AS n FROM users WHERE branch_id IN (${q}) AND signup_status = 'pending'`, ...ids).n;
   }
   return out;
 }));

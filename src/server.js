@@ -23,6 +23,7 @@ app.use('/api', (req, res, next) => {
   if (['POST', 'PUT', 'DELETE'].includes(req.method) && !req.is('application/json')) return res.status(415).json({ error: 'JSON_REQUIRED' });
   next();
 });
+app.use('/api', require('./routes-signup')); // public sign-up must come before routes that require login
 app.use('/api', require('./routes-me'));
 app.use('/api', require('./routes-schedule'));
 app.use('/api', require('./routes-leave'));
