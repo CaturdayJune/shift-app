@@ -4,7 +4,7 @@
   "description": "Mobile-first shift scheduling, time clock, leave and shift-swap web app (Thai/English)",
   "main": "src/server.js",
   "private": true,
-  "engines": { "node": ">=22.5" },
+  "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node src/server.js",
     "reset-demo": "node src/seed.js"

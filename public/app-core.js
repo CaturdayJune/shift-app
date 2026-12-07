@@ -148,6 +148,7 @@ async function render() {
   S.timers.forEach(clearInterval); S.timers = [];
   const { path, query } = parseHash();
   if (path === '/login') return renderLogin();
+  if (path === '/signup') return renderSignup();
   if (!S.boot) {
     try { S.boot = await api('/bootstrap'); S.lang = S.boot.me.lang || 'th'; document.documentElement.lang = S.lang; }
     catch (e) { if (e.code === 'NETWORK') { document.body.innerHTML = `<div class="login card"><div class="alert bad">${esc(t('err.NETWORK'))}</div><button class="btn primary block" onclick="location.reload()">↻</button></div>`; return; } return go('#/login'); }
@@ -201,6 +202,44 @@ function paintBadges() {
   $$('[data-badge]').forEach(el => { const n = S.badges[el.dataset.badge] || 0; el.textContent = n; el.classList.toggle('hidden', !n); });
 }
 
+/* ---------- sign-up (new account waits for approval) ---------- */
+async function renderSignup() {
+  S.boot = null;
+  const o = await quiet(api('/signup/options'));
+  const langBtn = `<button class="btn sm" id="lg">${S.lang === 'th' ? 'EN' : 'ไทย'}</button>`;
+  if (!o || !o.enabled) {
+    document.body.innerHTML = `<div class="login"><div class="card"><div class="row between"><h1>📝 ${esc(t('signup_title'))}</h1>${langBtn}</div>
+      <div class="alert warn" style="margin-top:16px">${esc(t(o ? 'err.SIGNUP_DISABLED' : 'err.NETWORK'))}</div><a class="btn block" href="#/login">${esc(t('have_account'))}</a></div></div><div id="toast"></div>`;
+  } else {
+    document.body.innerHTML = `<div class="login"><div class="card"><div class="row between"><h1>📝 ${esc(t('signup_title'))}</h1>${langBtn}</div>
+      <div class="small muted" style="margin-top:4px">${esc(o.company_name)}</div>
+      <form id="sf" style="margin-top:16px" novalidate><div id="serr"></div>
+      <label class="f"><span>${esc(t('name'))}</span><input type="text" id="sn" autocomplete="name" maxlength="120" required></label>
+      <label class="f"><span>${esc(t('email'))}</span><input type="email" id="se" autocomplete="email" required></label>
+      <label class="f"><span>${esc(t('phone'))}</span><input type="tel" id="sp" autocomplete="tel" maxlength="40"></label>
+      <label class="f"><span>${esc(t('signup_branch'))}</span><select id="sb">${o.branches.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></label>
+      <label class="f"><span>${esc(t('password'))}</span><input type="password" id="spw" autocomplete="new-password" minlength="8" required><span class="tiny muted">${esc(t('err.PASSWORD_SHORT'))}</span></label>
+      <label class="f"><span>${esc(t('confirm_password'))}</span><input type="password" id="spw2" autocomplete="new-password" required></label>
+      <div class="alert info small">${esc(t('signup_note'))}</div>
+      <button class="btn primary block" type="submit">${esc(t('signup_btn'))}</button></form>
+      <a class="btn block" href="#/login" style="margin-top:10px">${esc(t('have_account'))}</a></div></div><div id="toast"></div>`;
+    $('#sf').onsubmit = async e => {
+      e.preventDefault();
+      const body = { name: $('#sn').value.trim(), email: $('#se').value.trim(), phone: $('#sp').value.trim(), branch_id: +$('#sb').value, password: $('#spw').value };
+      const showErr = err => { $('#serr').innerHTML = `<div class="alert bad">${esc(errText(err))}</div>`; $('#serr').scrollIntoView({ block: 'nearest' }); };
+      if (!body.name) return showErr({ code: 'FIELD_REQUIRED', params: { field: 'name' } });
+      if (!body.email) return showErr({ code: 'FIELD_REQUIRED', params: { field: 'email' } });
+      if (body.password.length < 8) return showErr({ code: 'PASSWORD_SHORT' });
+      if (body.password !== $('#spw2').value) return showErr({ code: 'PASSWORD_MISMATCH' });
+      try {
+        await act($('button[type=submit]', e.target), () => api('/signup', { method: 'POST', body }));
+        $('.login .card').innerHTML = `<h1>✅ ${esc(t('signup_done_title'))}</h1><p style="margin:12px 0">${esc(t('signup_done', { email: body.email }))}</p><a class="btn primary block" href="#/login">${esc(t('login'))}</a>`;
+      } catch (err) { showErr(err); }
+    };
+  }
+  $('#lg').onclick = () => { S.lang = S.lang === 'th' ? 'en' : 'th'; renderSignup(); };
+}
+
 /* ---------- login ---------- */
 function renderLogin() {
   S.boot = null;
@@ -209,10 +248,12 @@ function renderLogin() {
     <form id="lf" style="margin-top:16px"><div id="lerr"></div>
     <label class="f"><span>${esc(t('email'))}</span><input type="email" id="em" autocomplete="username" required></label>
     <label class="f"><span>${esc(t('password'))}</span><input type="password" id="pw" autocomplete="current-password" required></label>
-    <button class="btn primary block" type="submit">${esc(t('login'))}</button></form></div>
+    <button class="btn primary block" type="submit">${esc(t('login'))}</button></form>
+    <div class="row between hidden" id="suw" style="margin-top:14px"><span class="small muted">${esc(t('no_account'))}</span><a class="btn" href="#/signup">📝 ${esc(t('signup'))}</a></div></div>
     <div class="card flat demo-accts"><div class="small muted" style="margin-bottom:8px">${esc(t('demo_accounts'))}</div><div class="grid">
     ${demo.map(([e, r]) => `<button class="btn block" data-e="${e}"><span style="flex:1;text-align:left">${esc(e)}</span><span class="badge">${esc(t(r))}</span></button>`).join('')}</div></div></div><div id="toast"></div>`;
   $('#lg').onclick = () => { S.lang = S.lang === 'th' ? 'en' : 'th'; renderLogin(); };
+  quiet(api('/signup/options')).then(o => { if (o && o.enabled && $('#suw')) $('#suw').classList.remove('hidden'); });
   $$('[data-e]').forEach(b => b.onclick = () => { $('#em').value = b.dataset.e; $('#pw').value = 'demo1234'; $('#lf').requestSubmit(); });
   $('#lf').onsubmit = async e => {
     e.preventDefault();

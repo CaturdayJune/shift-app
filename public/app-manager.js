@@ -17,7 +17,7 @@ route('/dashboard', async (view, { query }) => {
   const offs = d.branches.flatMap(b => b.off_schedule.map(e => ({ ...e, tz: b.branch.timezone })));
   const leaves = d.branches.flatMap(b => b.leaves);
   const open = d.branches.flatMap(b => b.open_shifts);
-  const pendingTotal = d.pending.leave + d.pending.swap + d.pending.correction + d.pending.review;
+  const pendingTotal = d.pending.leave + d.pending.swap + d.pending.correction + d.pending.review + (d.pending.signup || 0);
   const STC = { scheduled: '', working: 'ok', on_break: 'warn', done: 'info', not_clocked_in: 'bad', absent: 'bad', open: 'bad' };
   const stat = (n, label, cls, href) => `<div class="stat ${cls} ${href ? 'link' : ''}" ${href ? `onclick="go('${href}')"` : ''}><div class="n">${n}</div><div class="small muted">${esc(label)}</div></div>`;
   view.innerHTML = `<div class="row between" style="margin-bottom:12px"><h1>${esc(t('dashboard'))}</h1><div class="row">${branchSelect('bsel', bid)}<button class="btn sm" id="rf">↻</button></div></div>
@@ -39,7 +39,8 @@ route('/dashboard', async (view, { query }) => {
       <a class="btn" href="#/approvals?tab=leave">${esc(t('tab_leave'))} <span class="badge ${d.pending.leave ? 'warn' : ''}">${d.pending.leave}</span></a>
       <a class="btn" href="#/approvals?tab=swap">${esc(t('tab_swap'))} <span class="badge ${d.pending.swap ? 'warn' : ''}">${d.pending.swap}</span></a>
       <a class="btn" href="#/approvals?tab=time">${esc(t('tab_time'))} <span class="badge ${d.pending.correction ? 'warn' : ''}">${d.pending.correction}</span></a>
-      <a class="btn" href="#/approvals?tab=review">${esc(t('tab_review'))} <span class="badge ${d.pending.review ? 'warn' : ''}">${d.pending.review}</span></a></div></div>
+      <a class="btn" href="#/approvals?tab=review">${esc(t('tab_review'))} <span class="badge ${d.pending.review ? 'warn' : ''}">${d.pending.review}</span></a>
+      <a class="btn" href="#/approvals?tab=signup">${esc(t('tab_signup'))} <span class="badge ${d.pending.signup ? 'warn' : ''}">${d.pending.signup || 0}</span></a></div></div>
     ${d.branches.map(b => `<div class="card"><div class="card-h"><h2>${esc(t('roster'))} · ${esc(b.branch.name)}</h2><span class="muted small">${esc(fmtDate(b.date))} · ${esc(b.branch.timezone)}</span></div>
       ${b.rows.length ? `<ul class="list">${b.rows.map(r => `<li class="row between"><span><b>${esc(r.shift.user_name || t('open_shift'))}</b> <span class="muted small">${esc(shiftTimes(r.shift))} · ${esc(r.shift.position_name || '')}</span>
         ${r.entry ? `<br><span class="tiny muted">${esc(t('clock_in_at'))} ${fmtTime(r.entry.clock_in_utc, b.branch.timezone)}${r.entry.clock_out_utc ? ` · ${esc(t('clock_out_at'))} ${fmtTime(r.entry.clock_out_utc, b.branch.timezone)}` : ''}</span>` : ''}</span>
@@ -202,14 +203,14 @@ function shiftModal(s, { bid, date, user_id }) {
 route('/approvals', async (view, { query }) => {
   const tab = query.tab || 'leave';
   const showAll = query.all === '1';
-  const [leaves, swaps, corr, review] = await Promise.all([api('/leave?scope=team'), api('/swaps?scope=team'), api('/corrections?scope=team'), api(`/review${showAll ? '?status=reviewed' : ''}`)]);
+  const [leaves, swaps, corr, review, signups] = await Promise.all([api('/leave?scope=team'), api('/swaps?scope=team'), api('/corrections?scope=team'), api(`/review${showAll ? '?status=reviewed' : ''}`), api(`/signups${showAll && tab === 'signup' ? '?all=1' : ''}`)]);
   const me = S.boot.me.id;
   const pLeaves = leaves.filter(l => ['pending', 'cancel_requested', 'info_requested'].includes(l.status));
   const pSwaps = swaps.filter(s => s.status === 'pending_manager' && s.requester_id !== me && s.target_user_id !== me);
   const pCorr = corr.filter(c => c.status === 'pending');
   const pRev = review.filter(e => e.clock_out_utc);
-  const counts = { leave: pLeaves.filter(l => l.status !== 'info_requested').length, swap: pSwaps.length, time: pCorr.length, review: showAll ? 0 : pRev.length };
-  const tabs = `<div class="tabs">${['leave', 'swap', 'time', 'review'].map(k => `<button class="${tab === k ? 'on' : ''}" onclick="go('#/approvals?tab=${k}')">${esc(t('tab_' + k))}${counts[k] ? `<span class="n">${counts[k]}</span>` : ''}</button>`).join('')}</div>`;
+  const counts = { leave: pLeaves.filter(l => l.status !== 'info_requested').length, swap: pSwaps.length, time: pCorr.length, review: showAll ? 0 : pRev.length, signup: signups.filter(x => x.signup_status === 'pending').length };
+  const tabs = `<div class="tabs">${['leave', 'swap', 'time', 'review', 'signup'].map(k => `<button class="${tab === k ? 'on' : ''}" onclick="go('#/approvals?tab=${k}')">${esc(t('tab_' + k))}${counts[k] ? `<span class="n">${counts[k]}</span>` : ''}</button>`).join('')}</div>`;
   const filt = `<div class="seg" style="margin-bottom:12px;max-width:320px"><button class="${showAll ? '' : 'on'}" onclick="go('#/approvals?tab=${tab}')">${esc(t('pending_only'))}</button><button class="${showAll ? 'on' : ''}" onclick="go('#/approvals?tab=${tab}&all=1')">${esc(tab === 'review' ? t('reviewed') : t('all'))}</button></div>`;
   let body = '';
   if (tab === 'leave') {
@@ -232,6 +233,12 @@ route('/approvals', async (view, { query }) => {
   } else if (tab === 'time') {
     const list = showAll ? corr : pCorr;
     body = list.length ? `<div class="card"><ul class="list">${list.map(c => correctionItem(c, true)).join('')}</ul></div>` : `<div class="empty">${esc(t('nothing_pending'))}</div>`;
+  } else if (tab === 'signup') {
+    body = signups.length ? signups.map(x => `<div class="card flat"><div class="row between"><b>${esc(x.name)}</b>${x.signup_status === 'pending' ? `<span class="badge warn">${esc(t('awaiting_approval'))}</span>` : `<span class="badge bad">${esc(t('s_rejected_signup'))}</span>`}</div>
+      <div class="small">${esc(x.email)}${x.phone ? ' · ' + esc(x.phone) : ''}</div>
+      <div class="small muted">${esc(t('branch'))}: ${esc((branchById(x.branch_id) || {}).name || '—')} · ${esc(t('signup_applied'))} ${esc(fmtDateTime(x.created_at))}</div>
+      ${x.signup_status === 'pending' ? `<div class="row" style="margin-top:8px"><button class="btn ok" data-ua="${x.id}">${esc(t('approve'))}</button><button class="btn bad" data-ur="${x.id}">${esc(t('reject'))}</button></div>` : ''}</div>`).join('')
+      : `<div class="empty">${esc(t('nothing_pending'))}</div>`;
   } else {
     body = `<div class="alert info small">${esc(t('ot_note'))}</div>` + (review.length ? review.map(e => {
       const tz = e.timezone || myTz(); const s = e.stats;
@@ -251,8 +258,26 @@ route('/approvals', async (view, { query }) => {
   $$('[data-sr]', view).forEach(b => b.onclick = async () => { const n = await promptBox(t('reject'), t('reject_reason')); if (n === null) return; try { await act(b, () => api(`/swaps/${b.dataset.sr}/reject`, { method: 'POST', body: { note: n } }), t('done_ok')); } catch (_) { } reload(); });
   $$('[data-capp]', view).forEach(b => b.onclick = async () => { if (!(await confirmBox(t('approve') + '?'))) return; try { await act(b, () => api(`/corrections/${b.dataset.capp}/approve`, { method: 'POST', body: {} }), t('done_ok')); } catch (_) { } reload(); });
   $$('[data-crej]', view).forEach(b => b.onclick = async () => { const n = await promptBox(t('reject'), t('reject_reason')); if (n === null) return; try { await act(b, () => api(`/corrections/${b.dataset.crej}/reject`, { method: 'POST', body: { note: n } }), t('done_ok')); } catch (_) { } reload(); });
+  $$('[data-ua]', view).forEach(b => b.onclick = () => signupApproveModal(signups.find(x => x.id === +b.dataset.ua), reload));
+  $$('[data-ur]', view).forEach(b => b.onclick = async () => { const n = await promptBox(t('reject'), t('reject_reason_optional'), { required: false }); if (n === null) return; try { await act(b, () => api(`/signups/${b.dataset.ur}/reject`, { method: 'POST', body: { note: n } }), t('done_ok')); } catch (_) { } reload(); });
   $$('[data-rev]', view).forEach(b => b.onclick = async () => { const id = b.dataset.rev; try { await act(b, () => api(`/time-entries/${id}/review`, { method: 'POST', body: { ot_approved_min: +$(`[data-ot="${id}"]`).value || 0, note: $(`[data-otn="${id}"]`).value } }), t('done_ok')); } catch (_) { } reload(); });
 }, { manager: true });
+
+function signupApproveModal(x, done) {
+  const ids = S.boot.me.managed_branch_ids;
+  modal({
+    title: t('approve_signup'),
+    html: `<p><b>${esc(x.name)}</b><br><span class="small muted">${esc(x.email)}${x.phone ? ' · ' + esc(x.phone) : ''}</span></p>
+      <div class="grid two"><label class="f"><span>${esc(t('branch'))}</span><select id="ab">${S.boot.branches.filter(b => ids.includes(b.id)).map(b => `<option value="${b.id}" ${b.id === x.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+      <label class="f"><span>${esc(t('position'))}</span><select id="apo"><option value="">—</option>${S.boot.positions.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label></div>
+      <label class="f"><span>${esc(t('code'))}</span><input type="text" id="ac" maxlength="40"></label>
+      <div class="small muted">${esc(t('role'))}: ${esc(t('role_employee'))}</div>`,
+    actions: [{ label: t('cancel'), value: null }, { label: t('approve'), cls: 'ok', onClick: async ctx => {
+      await api(`/signups/${x.id}/approve`, { method: 'POST', body: { branch_id: +$('#ab', ctx.el).value, position_id: +$('#apo', ctx.el).value || null, employee_code: $('#ac', ctx.el).value } });
+      toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(done, 0);
+    } }],
+  });
+}
 
 /* ================= REPORTS ================= */
 route('/reports', async (view, { query }) => {
@@ -295,7 +320,7 @@ route('/more', async (view) => {
 route('/team', async (view) => {
   const users = isAdmin() ? await api('/admin/users') : S.boot.users.filter(u => u.id !== S.boot.me.id);
   view.innerHTML = `<div class="row between" style="margin-bottom:12px"><h1>${esc(t('team'))}</h1>${isAdmin() ? `<button class="btn primary" id="addU">+ ${esc(t('add_user'))}</button>` : ''}</div>
-    <div class="card"><ul class="list">${users.map(u => `<li class="row between ${isAdmin() ? 'clickable' : ''}" data-u="${u.id}"><span><b>${esc(u.name)}</b> ${u.active ? '' : `<span class="badge">${esc(t('inactive'))}</span>`}<br>
+    <div class="card"><ul class="list">${users.map(u => `<li class="row between ${isAdmin() ? 'clickable' : ''}" data-u="${u.id}"><span><b>${esc(u.name)}</b> ${u.signup_status === 'pending' ? `<span class="badge warn">${esc(t('awaiting_approval'))}</span>` : u.active ? '' : `<span class="badge">${esc(t('inactive'))}</span>`}<br>
       <span class="muted small">${esc(t('role_' + u.role))} · ${esc((branchById(u.branch_id) || {}).name || '—')} · ${esc((posById(u.position_id) || {}).name || '—')}${u.employee_code ? ' · ' + esc(u.employee_code) : ''}</span></span>
       ${isAdmin() ? `<span class="row"><button class="btn sm" data-q="${u.id}">${esc(t('quotas'))}</button><span>›</span></span>` : `<span class="muted small">${esc(u.email || '')}</span>`}</li>`).join('')}</ul></div>`;
   if (!isAdmin()) return;
@@ -352,7 +377,7 @@ route('/settings', async (view) => {
       <div class="grid two">${num('late_grace_min', 'late_grace')}${num('early_grace_min', 'early_grace')}${num('over_grace_min', 'over_grace')}${num('clock_in_early_min', 'clock_early')}
         ${num('default_break_minutes', 'default_break')}${num('hours_per_day', 'hours_per_day')}${num('emergency_doc_days', 'emergency_doc_days')}${num('forgot_clockout_min', 'forgot_min')}${num('shift_reminder_min', 'reminder_min')}
         <label class="f"><span>${esc(t('geo_mode'))}</span><select data-s="geo_mode">${[['off', 'geo_off'], ['flag', 'geo_flag_opt'], ['require', 'geo_require']].map(([v, l]) => `<option value="${v}" ${s.geo_mode === v ? 'selected' : ''}>${esc(t(l))}</option>`).join('')}</select></label></div>
-      ${bool('leave_enabled', 'leave_enabled')}${bool('default_break_paid', 'default_break_paid')}${bool('unassign_on_leave', 'unassign_on_leave')}${bool('allow_off_schedule_clock', 'allow_off_schedule')}
+      ${bool('leave_enabled', 'leave_enabled')}${bool('default_break_paid', 'default_break_paid')}${bool('unassign_on_leave', 'unassign_on_leave')}${bool('allow_off_schedule_clock', 'allow_off_schedule')}${bool('allow_signup', 'allow_signup')}
       <button class="btn primary" id="saveS" style="margin-top:8px">${esc(t('save'))}</button></div>
     <div class="card"><div class="card-h"><h2>${esc(t('branches'))}</h2><button class="btn sm" data-addb>+ ${esc(t('add'))}</button></div><ul class="list">${branches.map(b => `<li class="row between clickable" data-b="${b.id}"><span><b>${esc(b.name)}</b> ${b.active ? '' : `<span class="badge">${esc(t('inactive'))}</span>`}<br><span class="muted small">${esc(b.timezone)} · ${b.lat ?? '—'}, ${b.lng ?? '—'} · ${b.radius_m} m</span></span><span>›</span></li>`).join('')}</ul></div>
     <div class="card"><div class="card-h"><h2>${esc(t('positions'))}</h2><button class="btn sm" data-addp>+ ${esc(t('add'))}</button></div><ul class="list">${positions.map(p => `<li class="row between clickable" data-p="${p.id}"><span><span class="badge" style="background:${esc(p.color)};color:#fff">●</span> ${esc(p.name)} ${p.active ? '' : `<span class="badge">${esc(t('inactive'))}</span>`}</span><span>›</span></li>`).join('')}</ul></div>
