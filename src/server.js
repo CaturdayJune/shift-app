@@ -17,6 +17,11 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '8mb' }));
 app.get('/healthz', (req, res) => res.json({ ok: true }));
+// what the login page may show: demo buttons only while demo accounts still exist
+app.get('/api/public-config', (req, res) => res.json({
+  demo_logins: !!get("SELECT 1 FROM users WHERE active = 1 AND email LIKE '%@demo.com' LIMIT 1"),
+  demo_reset: process.env.ALLOW_DEMO_RESET !== '0',
+}));
 app.use(A.authMiddleware);
 // simple CSRF guard: state-changing API calls must be JSON (forms cannot send this cross-site without CORS)
 app.use('/api', (req, res, next) => {
