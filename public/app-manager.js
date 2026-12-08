@@ -55,7 +55,8 @@ route('/dashboard', async (view, { query }) => {
 /* ================= SCHEDULE BUILDER ================= */
 async function managerSchedule(view, { query }) {
   const managed = S.boot.me.managed_branch_ids;
-  const bid = +query.branch || +store.get('schedBranch') || managed[0];
+  const saved = +store.get('schedBranch');
+  const bid = +query.branch || (managed.includes(saved) ? saved : managed[0]);
   if (!managed.includes(bid)) return view.innerHTML = `<div class="empty">—</div>`;
   store.set('schedBranch', bid);
   const mode = query.view || store.get('schedView') || 'week';
@@ -330,7 +331,7 @@ route('/team', async (view) => {
 }, { manager: true, nav: '/more' });
 
 function userModal(u) {
-  const v = u || { role: 'employee', active: 1, position_ids: [], managed_branch_ids: [], branch_id: S.boot.branches[0].id };
+  const v = u || { role: 'employee', active: 1, position_ids: [], managed_branch_ids: [], branch_id: (S.boot.branches[0] || {}).id };
   const chk = (name, list, sel) => list.map(x => `<label class="check small"><input type="checkbox" name="${name}" value="${x.id}" ${sel.includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('');
   modal({
     title: u ? t('edit_user') : t('add_user'),
@@ -350,7 +351,11 @@ function userModal(u) {
       if ($('#upw', ctx.el).value) body.password = $('#upw', ctx.el).value;
       if (u) await api(`/admin/users/${u.id}`, { method: 'PUT', body }); else await api('/admin/users', { method: 'POST', body });
       toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(render, 0);
-    } }],
+    } }, ...(u && u.id !== S.boot.me.id ? [{ label: '🗑 ' + t('delete'), cls: 'ghost', onClick: async () => {
+      const n = await api(`/admin/users/${u.id}/usage`);
+      if (!(await confirmBox(t('delete_user_confirm', { name: u.name, shifts: n.shifts, entries: n.time_entries, leaves: n.leave_requests }), { danger: true }))) return false;
+      await api(`/admin/users/${u.id}`, { method: 'DELETE', body: {} }); toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(render, 0);
+    } }] : [])],
     onMount: ctx => { const sync = () => $('#mbw', ctx.el).classList.toggle('hidden', $('#ur', ctx.el).value !== 'manager'); $('#ur', ctx.el).onchange = sync; sync(); },
   });
 }
@@ -384,7 +389,9 @@ route('/settings', async (view) => {
     <div class="card"><div class="card-h"><h2>${esc(t('leave_types'))}</h2><button class="btn sm" data-addl>+ ${esc(t('add'))}</button></div><div class="tiny muted" style="margin-bottom:6px">${esc(t('quota_note'))}</div><ul class="list">${lts.map(l => `<li class="row between clickable" data-l="${l.id}"><span><span class="badge" style="background:${esc(l.color)};color:#fff">●</span> ${esc(l.name_th)} / ${esc(l.name_en)}<br><span class="muted small">${esc(t('default_quota'))}: ${l.default_quota_days ?? '—'} · ${l.paid ? esc(t('paid')) : '$0'}${l.requires_doc ? ' · 📎' : ''}${l.active ? '' : ' · ' + esc(t('inactive'))}</span></span><span>›</span></li>`).join('')}</ul></div>
     <div class="card"><h2 style="margin-bottom:8px">${esc(t('audit'))}</h2><div class="table-wrap" style="max-height:360px"><table class="data"><thead><tr><th>${esc(t('when'))}</th><th>${esc(t('actor'))}</th><th>${esc(t('action'))}</th><th>${esc(t('type'))}</th><th>#</th></tr></thead>
       <tbody>${audit.map(a => `<tr><td>${fmtDateTime(a.created_at)}</td><td>${esc(a.actor_name || 'system')}</td><td>${esc(a.action)}</td><td>${esc(a.entity)}</td><td>${a.entity_id ?? ''}</td></tr>`).join('')}</tbody></table></div></div>
-    <div class="card"><button class="btn bad" id="reset">↺ ${esc(t('reset_demo'))}</button></div>`;
+    <div class="card"><h2 style="margin-bottom:8px">🗂️ ${esc(t('data_mgmt'))}</h2>
+      <p class="small">${esc(t('clear_data_desc'))}</p><button class="btn bad" id="clearD">🧹 ${esc(t('clear_data'))}</button>
+      <p class="small muted" style="margin-top:14px">${esc(t('reset_demo_desc'))}</p><button class="btn" id="reset">↺ ${esc(t('reset_demo'))}</button></div>`;
   $('#saveS').onclick = async e => {
     const body = {}; $$('[data-s]', view).forEach(i => { body[i.dataset.s] = i.type === 'checkbox' ? i.checked : i.type === 'number' ? +i.value : i.value; });
     await act(e.currentTarget, () => api('/admin/settings', { method: 'PUT', body }), t('done_ok')); S.boot = null; render();
@@ -394,17 +401,27 @@ route('/settings', async (view) => {
       ${field('ba', 'address', b && b.address)}<div class="grid two">${field('blat', 'lat', b && b.lat, 'number')}${field('blng', 'lng', b && b.lng, 'number')}</div>${field('br', 'radius', (b && b.radius_m) || 200, 'number')}
       <label class="check"><input type="checkbox" id="bac" ${!b || b.active ? 'checked' : ''}> ${esc(t('active'))}</label>`,
     actions: [{ label: t('cancel'), value: null }, { label: t('save'), cls: 'primary', onClick: async ctx => { const body = { name: $('#bn', ctx.el).value, timezone: $('#btz', ctx.el).value, address: $('#ba', ctx.el).value, lat: $('#blat', ctx.el).value, lng: $('#blng', ctx.el).value, radius_m: +$('#br', ctx.el).value, active: $('#bac', ctx.el).checked };
-      if (b) await api(`/admin/branches/${b.id}`, { method: 'PUT', body }); else await api('/admin/branches', { method: 'POST', body }); S.boot = null; setTimeout(render, 0); } }] });
+      if (b) await api(`/admin/branches/${b.id}`, { method: 'PUT', body }); else await api('/admin/branches', { method: 'POST', body }); S.boot = null; setTimeout(render, 0); } }, ...(b ? [{ label: '🗑 ' + t('delete'), cls: 'ghost', onClick: async () => { if (!(await confirmBox(t('delete_confirm'), { danger: true }))) return false; await api(`/admin/branches/${b.id}`, { method: 'DELETE', body: {} }); toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(render, 0); } }] : [])] });
   const posModal = p => modal({ title: t('position'), html: `${field('pn', 'name', p && p.name)}${field('pc', 'color', (p && p.color) || '#4f6bed', 'color')}<label class="check"><input type="checkbox" id="pac" ${!p || p.active ? 'checked' : ''}> ${esc(t('active'))}</label>`,
     actions: [{ label: t('cancel'), value: null }, { label: t('save'), cls: 'primary', onClick: async ctx => { const body = { name: $('#pn', ctx.el).value, color: $('#pc', ctx.el).value, active: $('#pac', ctx.el).checked };
-      if (p) await api(`/admin/positions/${p.id}`, { method: 'PUT', body }); else await api('/admin/positions', { method: 'POST', body }); S.boot = null; setTimeout(render, 0); } }] });
+      if (p) await api(`/admin/positions/${p.id}`, { method: 'PUT', body }); else await api('/admin/positions', { method: 'POST', body }); S.boot = null; setTimeout(render, 0); } }, ...(p ? [{ label: '🗑 ' + t('delete'), cls: 'ghost', onClick: async () => { if (!(await confirmBox(t('delete_confirm'), { danger: true }))) return false; await api(`/admin/positions/${p.id}`, { method: 'DELETE', body: {} }); toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(render, 0); } }] : [])] });
   const ltModal = l => modal({ title: t('leave_type'), html: `<div class="grid two">${field('lth', 'name_th', l && l.name_th)}${field('len', 'name_en', l && l.name_en)}</div>${field('lq', 'default_quota', l && l.default_quota_days, 'number')}${field('lc', 'color', (l && l.color) || '#22a06b', 'color')}
       <label class="check"><input type="checkbox" id="lp" ${!l || l.paid ? 'checked' : ''}> ${esc(t('paid'))}</label><label class="check"><input type="checkbox" id="ld" ${l && l.requires_doc ? 'checked' : ''}> ${esc(t('requires_doc'))}</label><label class="check"><input type="checkbox" id="la" ${!l || l.active ? 'checked' : ''}> ${esc(t('active'))}</label>`,
     actions: [{ label: t('cancel'), value: null }, { label: t('save'), cls: 'primary', onClick: async ctx => { const body = { name_th: $('#lth', ctx.el).value, name_en: $('#len', ctx.el).value, default_quota_days: $('#lq', ctx.el).value, color: $('#lc', ctx.el).value, paid: $('#lp', ctx.el).checked, requires_doc: $('#ld', ctx.el).checked, active: $('#la', ctx.el).checked };
-      if (l) await api(`/admin/leave-types/${l.id}`, { method: 'PUT', body }); else await api('/admin/leave-types', { method: 'POST', body }); S.boot = null; setTimeout(render, 0); } }] });
+      if (l) await api(`/admin/leave-types/${l.id}`, { method: 'PUT', body }); else await api('/admin/leave-types', { method: 'POST', body }); S.boot = null; setTimeout(render, 0); } }, ...(l ? [{ label: '🗑 ' + t('delete'), cls: 'ghost', onClick: async () => { if (!(await confirmBox(t('delete_confirm'), { danger: true }))) return false; await api(`/admin/leave-types/${l.id}`, { method: 'DELETE', body: {} }); toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(render, 0); } }] : [])] });
   $('[data-addb]', view).onclick = () => branchModal(null); $('[data-addp]', view).onclick = () => posModal(null); $('[data-addl]', view).onclick = () => ltModal(null);
   $$('[data-b]', view).forEach(li => li.onclick = () => branchModal(branches.find(b => b.id === +li.dataset.b)));
   $$('[data-p]', view).forEach(li => li.onclick = () => posModal(positions.find(p => p.id === +li.dataset.p)));
   $$('[data-l]', view).forEach(li => li.onclick = () => ltModal(lts.find(l => l.id === +li.dataset.l)));
+  $('#clearD').onclick = () => modal({
+    title: t('clear_data'),
+    html: `<div class="alert bad small">${esc(t('clear_data_warn', { name: S.boot.me.name }))}</div>
+      <label class="check"><input type="checkbox" id="cks" checked> ${esc(t('keep_setup'))}</label>
+      <label class="f" style="margin-top:10px"><span>${esc(t('type_delete'))}</span><input type="text" id="cdc" autocomplete="off" placeholder="DELETE"></label>`,
+    actions: [{ label: t('cancel'), value: null }, { label: t('clear_data'), cls: 'bad', onClick: async ctx => {
+      await api('/admin/clear-data', { method: 'POST', body: { confirm: $('#cdc', ctx.el).value, keep_setup: $('#cks', ctx.el).checked } });
+      toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(() => go('#/settings'), 0);
+    } }],
+  });
   $('#reset').onclick = async e => { if (!(await confirmBox(t('reset_confirm'), { danger: true }))) return; await act(e.currentTarget, () => api('/admin/reset-demo', { method: 'POST', body: {} }), t('done_ok')); S.boot = null; go('#/login'); };
 }, { admin: true, nav: '/more' });

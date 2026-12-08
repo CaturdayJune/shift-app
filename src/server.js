@@ -28,6 +28,7 @@ app.use('/api', require('./routes-me'));
 app.use('/api', require('./routes-schedule'));
 app.use('/api', require('./routes-leave'));
 app.use('/api', require('./routes-admin'));
+app.use('/api', require('./routes-data'));
 app.get('/api/me', (req, res) => res.json(req.user || null));
 app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));
 app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));

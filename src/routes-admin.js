@@ -22,7 +22,7 @@ function scopeBranches(u, branchId) {
 r.get('/dashboard', h(req => {
   const u = req.user;
   const ids = scopeBranches(u, int(req.query.branch_id));
-  if (!ids.length) return { branches: [] };
+  if (!ids.length) return { branches: [], pending: { leave: 0, emergency: 0, swap: 0, correction: 0, review: 0, signup: 0 }, now: T.nowIso() };
   const s = getSettings();
   const now = T.nowIso();
   const branches = all(`SELECT * FROM branches WHERE id IN (${inList(ids)})`, ...ids);
