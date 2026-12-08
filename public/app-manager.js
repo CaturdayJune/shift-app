@@ -391,7 +391,7 @@ route('/settings', async (view) => {
       <tbody>${audit.map(a => `<tr><td>${fmtDateTime(a.created_at)}</td><td>${esc(a.actor_name || 'system')}</td><td>${esc(a.action)}</td><td>${esc(a.entity)}</td><td>${a.entity_id ?? ''}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><h2 style="margin-bottom:8px">🗂️ ${esc(t('data_mgmt'))}</h2>
       <p class="small">${esc(t('clear_data_desc'))}</p><button class="btn bad" id="clearD">🧹 ${esc(t('clear_data'))}</button>
-      <p class="small muted" style="margin-top:14px">${esc(t('reset_demo_desc'))}</p><button class="btn" id="reset">↺ ${esc(t('reset_demo'))}</button></div>`;
+      ${S.boot.settings.demo_reset ? `<p class="small muted" style="margin-top:14px">${esc(t('reset_demo_desc'))}</p><button class="btn" id="reset">↺ ${esc(t('reset_demo'))}</button>` : ''}</div>`;
   $('#saveS').onclick = async e => {
     const body = {}; $$('[data-s]', view).forEach(i => { body[i.dataset.s] = i.type === 'checkbox' ? i.checked : i.type === 'number' ? +i.value : i.value; });
     await act(e.currentTarget, () => api('/admin/settings', { method: 'PUT', body }), t('done_ok')); S.boot = null; render();
@@ -423,5 +423,5 @@ route('/settings', async (view) => {
       toast(t('done_ok'), 'ok'); S.boot = null; setTimeout(() => go('#/settings'), 0);
     } }],
   });
-  $('#reset').onclick = async e => { if (!(await confirmBox(t('reset_confirm'), { danger: true }))) return; await act(e.currentTarget, () => api('/admin/reset-demo', { method: 'POST', body: {} }), t('done_ok')); S.boot = null; go('#/login'); };
+  if ($('#reset')) $('#reset').onclick = async e => { if (!(await confirmBox(t('reset_confirm'), { danger: true }))) return; await act(e.currentTarget, () => api('/admin/reset-demo', { method: 'POST', body: {} }), t('done_ok')); S.boot = null; go('#/login'); };
 }, { admin: true, nav: '/more' });

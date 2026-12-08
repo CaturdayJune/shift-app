@@ -1,6 +1,7 @@
 /* Thai / English dictionary */
 window.I18N = {
   th: {
+    insecure_login: 'บัญชีนี้ยังใช้รหัสผ่านตัวอย่าง กรุณาเปลี่ยนรหัสผ่านที่เมนู "ฉัน" →', insecure_admin: 'บัญชีนายจ้างนี้ยังใช้อีเมล/รหัสผ่านตัวอย่าง กรุณาเปลี่ยนเป็นของบริษัทที่หน้า "ทีม/พนักงาน" →',
     app: 'จัดกะ & ลงเวลา', login: 'เข้าสู่ระบบ', email: 'อีเมล', password: 'รหัสผ่าน', logout: 'ออกจากระบบ', demo_accounts: 'บัญชีทดลอง (รหัสผ่าน demo1234)',
     nav_home: 'หน้าหลัก', nav_schedule: 'ตาราง', nav_requests: 'คำขอ', nav_notifs: 'แจ้งเตือน', nav_me: 'ฉัน', nav_dashboard: 'ภาพรวม', nav_approvals: 'อนุมัติ', nav_more: 'เพิ่มเติม', nav_myclock: 'ลงเวลา',
     role_admin: 'นายจ้าง / Admin', role_manager: 'ผู้จัดการ', role_employee: 'พนักงาน',
@@ -113,6 +114,7 @@ window.I18N = {
     allow_signup: 'อนุญาตให้พนักงานลงทะเบียนเองด้วยอีเมลและรหัสผ่าน (ต้องอนุมัติก่อนใช้งาน)', reject_reason_optional: 'เหตุผล (ไม่บังคับ)',
   },
   en: {
+    insecure_login: 'This account still uses the sample password. Please change it under "Me" →', insecure_admin: 'This employer account still uses the sample email/password. Change them to your company\'s in "Team" →',
     app: 'Shifts & Time Clock', login: 'Sign in', email: 'Email', password: 'Password', logout: 'Sign out', demo_accounts: 'Demo accounts (password demo1234)',
     nav_home: 'Home', nav_schedule: 'Schedule', nav_requests: 'Requests', nav_notifs: 'Alerts', nav_me: 'Me', nav_dashboard: 'Overview', nav_approvals: 'Approvals', nav_more: 'More', nav_myclock: 'Clock',
     role_admin: 'Employer / Admin', role_manager: 'Manager', role_employee: 'Employee',

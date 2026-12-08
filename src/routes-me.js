@@ -72,7 +72,9 @@ r.get('/bootstrap', h(req => {
     me: { ...u, managed_branch_ids: managed },
     settings: { company_name: s.company_name, leave_enabled: s.leave_enabled, geo_mode: s.geo_mode, hours_per_day: s.hours_per_day,
       emergency_doc_days: s.emergency_doc_days, default_break_minutes: s.default_break_minutes, default_break_paid: s.default_break_paid,
-      allow_off_schedule_clock: s.allow_off_schedule_clock, ...(u.role === 'admin' ? { full: s } : {}) },
+      allow_off_schedule_clock: s.allow_off_schedule_clock, demo_reset: process.env.ALLOW_DEMO_RESET !== '0', ...(u.role === 'admin' ? { full: s } : {}) },
+    // warn people still using the sample email or the shared demo password
+    insecure_login: /@demo\.com$/i.test(u.email) || A.verifyPassword('demo1234', get('SELECT password_hash FROM users WHERE id = ?', u.id).password_hash),
     branches, positions, leave_types, approvers, users, unread,
   };
 }));

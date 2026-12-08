@@ -162,7 +162,7 @@ async function render() {
   shell(r.nav || target);
   const view = $('#view');
   view.innerHTML = loading();
-  try { await r.view(view, S.route); }
+  try { await r.view(view, S.route); if (S.boot.insecure_login && target !== '/me') view.insertAdjacentHTML('afterbegin', `<a class="alert bad" style="display:block" href="${isAdmin() ? '#/team' : '#/me'}">🔒 ${esc(t(isAdmin() ? 'insecure_admin' : 'insecure_login'))}</a>`); }
   catch (e) { console.error(e); view.innerHTML = `<div class="alert bad">${errHtml(e.code ? e : { code: 'SERVER_ERROR' })}</div>`; }
   window.scrollTo(0, 0);
 }
@@ -250,9 +250,10 @@ function renderLogin() {
     <label class="f"><span>${esc(t('password'))}</span><input type="password" id="pw" autocomplete="current-password" required></label>
     <button class="btn primary block" type="submit">${esc(t('login'))}</button></form>
     <div class="row between hidden" id="suw" style="margin-top:14px"><span class="small muted">${esc(t('no_account'))}</span><a class="btn" href="#/signup">📝 ${esc(t('signup'))}</a></div></div>
-    <div class="card flat demo-accts"><div class="small muted" style="margin-bottom:8px">${esc(t('demo_accounts'))}</div><div class="grid">
+    <div class="card flat demo-accts hidden" id="demoCard"><div class="small muted" style="margin-bottom:8px">${esc(t('demo_accounts'))}</div><div class="grid">
     ${demo.map(([e, r]) => `<button class="btn block" data-e="${e}"><span style="flex:1;text-align:left">${esc(e)}</span><span class="badge">${esc(t(r))}</span></button>`).join('')}</div></div></div><div id="toast"></div>`;
   $('#lg').onclick = () => { S.lang = S.lang === 'th' ? 'en' : 'th'; renderLogin(); };
+  quiet(api('/public-config')).then(c => { if (c && c.demo_logins && $('#demoCard')) $('#demoCard').classList.remove('hidden'); });
   quiet(api('/signup/options')).then(o => { if (o && o.enabled && $('#suw')) $('#suw').classList.remove('hidden'); });
   $$('[data-e]').forEach(b => b.onclick = () => { $('#em').value = b.dataset.e; $('#pw').value = 'demo1234'; $('#lf').requestSubmit(); });
   $('#lf').onsubmit = async e => {
